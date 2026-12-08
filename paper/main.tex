@@ -1,0 +1,234 @@
+\documentclass[journal]{IEEEtran}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath}
+\usepackage{mathtools}
+\usepackage{amsthm}
+\usepackage{newtxtext}
+\usepackage[vvarbb]{newtxmath}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta}
+\usetikzlibrary{positioning}
+\usetikzlibrary{calc}
+\usepackage{cite}
+\usepackage[hidelinks]{hyperref}
+\renewcommand{\dbltopfraction}{0.88}
+\renewcommand{\topfraction}{0.88}
+\renewcommand{\textfraction}{0.10}
+
+\definecolor{figBlue}{HTML}{0055B3}
+\definecolor{figAmber}{HTML}{B82514}
+\definecolor{figTeal}{HTML}{006B38}
+\definecolor{figNavy}{HTML}{003366}
+\definecolor{fillBlue}{HTML}{D9EAF9}
+\definecolor{fillAmber}{HTML}{FADBD2}
+\definecolor{fillTeal}{HTML}{D4EFE0}
+
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}{Lemma}
+\newtheorem{proposition}{Proposition}
+
+\newcommand{\DS}{\texorpdfstring{\textsf{DSLRS}}{DSLRS}}
+\newcommand{\SFDS}{\texorpdfstring{\textsf{SF-DSLRS}}{SF-DSLRS}}
+
+\begin{document}
+
+\title{[Preliminary Work] Threshold Framing, Consent Rollback and Verifiable Dual-DDH Repair of Scoped Linkable Ring Signatures}
+
+\author{Hao~Xu,~\IEEEmembership{Member,~IEEE}%
+\thanks{\textbf{Preliminary Working Draft (December 2026, not yet peer-reviewed).} H.~Xu is with the College of Electronic and Information Engineering, Tongji University, Shanghai, China (electronic mail \texttt{hxu@tongji.edu.cn}). \textbf{Disclaimer and Rights Statement.} This preliminary manuscript reports independent non-commercial academic research provided strictly ``AS IS'' without warranty of any kind. All external schemes analyzed in this preliminary manuscript remain the exclusive intellectual property and credit of their respective original authors. Companion preliminary verification artifacts are archived at \url{https://github.com/Tongji708A/verified-sf-dslrs}.}}
+
+\maketitle
+
+\begin{abstract}
+Accountable linkable ring signatures aim to unite ad-hoc signer privacy, context-scoped linkability and threshold identity recovery for clinical-trial consent ledgers. Naghmouchi and Laurent recently proposed Deanonymizable Scoped Linkable Ring Signatures (\DS{}) over \texttt{secp256k1} with $k$-of-$N$ threshold ElGamal opening. They claimed non-frameability under $c < k - 1$ corrupt openers, ad-hoc sub-ring completeness, dynamic on-chain consent revocation and DDH cross-scope unlinkability. We refute all four claims across the specification, the Appendix~A security proofs and the official Python implementation. First, \textsf{Setup} omits per-node verification keys and \textsf{Deanonymize} runs unverified Lagrange interpolation. One corrupt opener ($c = 1 \ll k - 1$) deterministically frames any innocent registered user ($1000/1000$) or suppresses accountability without knowing the signer ($1000/1000$). Second, \texttt{DSLRS.py} rejects every proper ad-hoc sub-ring ($0/1000$). Meanwhile, Algorithm~2 accepts duplicate $1$-user rings ($1000/1000$) and unreduced scalar malleations ($1000/1000$). Third, Section~6.2 authorizes consent revocation solely through \textsf{Link}, letting key-free observers roll back or permanently lock out patient consents ($1000/1000$). Fourth, the Lemma~5 DDH simulator forces a $100\%$ cross-user key-image collision ($1000/1000$) and witness-mismatched ciphertexts ($1000/1000$). We construct \SFDS{} with Chaum--Pedersen share proofs, strictly sorted sub-rings, sequence-bound consent transitions, $33\,\mathrm{B}$ smaller signatures and $28$ Lean~4.31.0 theorems.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Accountable ring signatures, clinical-trial consent, cryptanalysis, formal verification, linkable ring signatures, threshold cryptography.
+\end{IEEEkeywords}
+
+\section{Introduction}
+\label{sec:intro}
+
+\begin{figure*}[!t]
+\centering
+\resizebox{0.98\textwidth}{!}{%
+\begin{tikzpicture}[
+  font=\footnotesize,
+  box/.style={draw=figNavy, rounded corners=3pt, thick, align=center, minimum height=0.96cm, inner sep=4.2pt},
+  arr/.style={-{Stealth[length=2.2mm]}, thick}
+]
+\node[font=\footnotesize\bfseries, text=figAmber] at (-4.68, 2.50) {(a) Protocol, Contract \& Reduction Collapses in \DS{}};
+
+\node[box, fill=fillAmber, text width=4.38cm] (fspec) at (-6.95, 1.36) {No Opener Share Keys $P_{\mathrm{net}\text{-}j}$ or DLEQ Proofs\\\texttt{L not in L\_registry} vs.\ Unchecked Duplicate $L$};
+\node[box, fill=fillAmber, text width=4.38cm] (fpat) at (-2.05, 1.36) {\textsf{Link}-Only Consent \texttt{Revoke} Without Sequence\\$H_p(P_v{\parallel}\mathsf{SID}_1^\ast){=}x^{-1}Z$ in Lemma~5 DDH Proof};
+
+\node[box, fill=fillAmber, text width=4.38cm] (fbrkl) at (-6.95, -0.72) {$1000/1000$ $1$-Node Framing of Innocent Victim $P_v$\\$1000/1000$ $0$-Collusion Accountability Suppression\\$0/1000$ Sub-Ring (\texttt{.py}) \& $1000/1000$ $1$-User Ring};
+\node[box, fill=fillAmber, text width=4.38cm] (fbrkr) at (-2.05, -0.72) {$1000/1000$ $0$-Key Self-Revoke \& v1 Rollback\\$1000/1000$ Permanent \texttt{'REV'} Re-Consent Lockout\\$1000/1000$ Cross-User Key-Image Collision in Proof};
+
+\draw[arr, figAmber] (fspec.south) -- node[midway, left=2pt, font=\scriptsize] {ATK-1, 2} (fbrkl.north);
+\draw[arr, figAmber] (fpat.south) -- node[midway, right=2pt, font=\scriptsize] {ATK-3, 4} (fbrkr.north);
+
+\node[font=\footnotesize\bfseries, text=figBlue] at (5.15, 2.50) {(b) Verifiable Threshold \& Dual-DDH Repair in \SFDS{}};
+
+\node[box, fill=fillBlue, text width=4.38cm] (pblind) at (2.60, 1.36) {Feldman Share Keys $P_{\mathrm{net}\text{-}j}$ \& Chaum--Pedersen $\pi_j$\\Strictly Sorted Sub-Ring $P_1 \prec \dots \prec P_n$ \& $\mathbb{Z}_q$ Check};
+\node[box, fill=fillBlue, text width=4.38cm] (pmask) at (7.50, 1.36) {Monotonic $(\mathsf{seq}, \mathsf{prev\_dig})$ Consent State Machine\\Collision-Free Dual-DDH Hybrid ($C_2$ Then $I_{\mathrm{scope}}$)};
+
+\node[box, fill=fillTeal, text width=9.25cm] (pout) at (5.05, -0.72) {$1000/1000$ Sub-Ring Verify \& Blame Recovery, $0/1000$ Victim Framing, Rollback or Malleability\\$|\sigma| = 97n + 163\,\mathrm{B}$ ($-33\,\mathrm{B}$ Smaller), $4.23\,\mathrm{ms}$ Sign ($n{=}8$), $2.37\,\mathrm{ms}$ $8\times$DLEQ Open, $28$ Lean~4 Proofs};
+
+\draw[arr, figBlue] (pblind.south) -- ($(pout.north)+(-2.45,0)$);
+\draw[arr, figBlue] (pmask.south) -- ($(pout.north)+(2.45,0)$);
+\draw[dashed, thick, gray!70] (0.28, -1.52) -- (0.28, 2.74);
+\end{tikzpicture}}
+\caption{Comparison between (a) the four protocol, smart-contract and DDH-reduction failures in \DS{}~\cite{naghmouchi2026dslrs,naghmouchi2026dslrsrepo} and (b) our verifiable threshold, sorted sub-ring and sequence-bound framework \SFDS{}.}
+\label{fig:arch}
+\end{figure*}
+
+Ring signatures let an individual sign on behalf of an ad-hoc public-key set without group coordination~\cite{rivest2001leak}. Linkable and traceable extensions attach key images so verifiers detect duplicate signatures within one election or transaction context~\cite{liu2004lsag,noether2015mlsag,fujisaki2007traceable}. Accountable ring signatures add designated openers who recover the signer identity upon legal dispute~\cite{bootle2015short}. Clinical-trial consent systems demand all three guarantees at once, pairing cross-project privacy with decentralized patient re-identification.
+
+Naghmouchi and Laurent~\cite{naghmouchi2026dslrs} recently introduced \DS{} along with a Python reference implementation~\cite{naghmouchi2026dslrsrepo} over \texttt{secp256k1}. \DS{} couples a scope-bound key image $I_{\mathrm{scope}} = S_s \cdot H_p(P_s \parallel \mathsf{SID})$ with an embedded ElGamal ciphertext $(C_1, C_2) = (r_{\mathrm{dean}} G, P_s + r_{\mathrm{dean}} P_{\mathrm{net}})$ inside a single Fiat--Shamir ring loop. A $k$-of-$N$ consortium of research organizations holds Shamir shares of $S_{\mathrm{net}}$ to open $P_s$ on demand.
+
+We audit every algorithm, smart-contract rule, reduction and Python function in \DS{}~\cite{naghmouchi2026dslrs,naghmouchi2026dslrsrepo} and uncover four complete breaks (Fig.~\ref{fig:arch}). First, Section~3.1 permits up to $c < k - 1$ corrupt opener nodes ($c \le 6$ for $N = 12, k = 8$). Yet \textsf{Setup} publishes no per-node keys $P_{\mathrm{net}\text{-}j}$, while Algorithm~4 interpolates raw points $D_j$ without proof. One corrupt node ($c = 1$) shifts $D_1$ to frame any innocent user $P_v \in \mathbb{L}$ ($1000/1000$) or output garbage ($1000/1000$). Second, \texttt{DSLRS.py} checks \texttt{L not in PP.L\_registry} against a singleton full-registry list, rejecting $100\%$ of proper ad-hoc sub-rings ($0/1000$). Conversely, Algorithm~2 omits distinctness and scalar range checks, accepting $1$-user duplicate rings ($1000/1000$) and $x_1 + q$ malleations ($1000/1000$). Third, Section~6.2 authenticates \texttt{Revoke} solely via \textsf{Link}, letting zero-key outsiders roll back updated consents or replay \texttt{'REV'} forever ($1000/1000$). Fourth, Appendix~A.5 programs $H_p(P_v \parallel \mathsf{SID}_1^\ast) = x^{-1} Z$, causing a $100\%$ cross-user key-image collision on DDH tuples ($1000/1000$).
+
+We construct \SFDS{} over \texttt{secp256k1} to eliminate all four failures while cutting $33\,\mathrm{B}$ from every signature. Our contributions are three-fold.
+\begin{enumerate}
+\item \emph{Four-Layer Falsification of \DS{}.} We prove and demonstrate $1$-opener victim framing and suppression, sub-ring rejection versus $1$-user ring collapse, zero-key consent rollback and the Lemma~5 DDH reduction collapse.
+\item \emph{Verifiable Threshold and Dual-DDH Repair (\SFDS{}).} We add Feldman share keys with Chaum--Pedersen proofs~\cite{feldman1987practical,chaum1992wallet}, strictly sorted sub-rings, sequence-bound consent transitions and a collision-free dual-DDH proof.
+\item \emph{Native C11 Benchmarks and Lean~4.31.0 Proofs.} We provide standalone $256$-bit \texttt{secp256k1} C11 benchmarks and twenty-eight zero-\texttt{sorry} Lean~4.31.0 theorems.
+\end{enumerate}
+
+\section{Review of \DS{}}
+\label{sec:review}
+
+Let $\mathbb{G} = \langle G \rangle$ be the prime-order-$q$ subgroup of \texttt{secp256k1} over $\mathbb{F}_p$ ($p = 2^{256} - 2^{32} - 977$) with identity $\mathcal{O}$. Let $H : \{0,1\}^\ast \to \mathbb{Z}_q^\ast$ and $H_p : \{0,1\}^\ast \to \mathbb{G}$ be random oracles.
+\begin{itemize}
+\item \emph{Setup and Keys} (Section~3.3~\cite{naghmouchi2026dslrs}). $N$ opener nodes run DKG~\cite{gennaro2007dkg,shamir1979share} with threshold $k$ and public indices $\{\omega_j\}_{j=1}^N$, holding shares $S_{\mathrm{net}\text{-}j}$ of $S_{\mathrm{net}} = \sum_{j=1}^k \lambda_j S_{\mathrm{net}\text{-}j} \bmod q$ where $\lambda_j = \prod_{i \ne j} \omega_i (\omega_i - \omega_j)^{-1} \bmod q$. Only $P_{\mathrm{net}} = S_{\mathrm{net}} G$ enters $PP$. Each user $i \in \{1,\dots,K\}$ registers $P_i = S_i G \in \mathbb{L}$ via Schnorr proof of possession.
+\item \emph{Sign, Verify and Link} (Algorithms~1--3~\cite{naghmouchi2026dslrs}). For ring $L = (P_1,\dots,P_n)$ ($n \ge n_{\min}$, $P_s \in L$) and scope $\mathsf{SID}$, signer $s$ sets $I_{\mathrm{scope}} = S_s H_p(P_s \parallel \mathsf{SID})$, samples $r, r_{\mathrm{dean}}, r_z \leftarrow \mathbb{Z}_q$, computes $(C_1, C_2) = (r_{\mathrm{dean}} G, P_s + r_{\mathrm{dean}} P_{\mathrm{net}})$ and $(L_s, R_s, A_s, B_s) = (r G, r H_p(P_s \parallel \mathsf{SID}), r_z G, r_z P_{\mathrm{net}})$, and closes the ring loop via $L_i = x_i G + ch_i P_i$, $R_i = x_i H_p(P_i \parallel \mathsf{SID}) + ch_i I_{\mathrm{scope}}$, $A_i = z_i G - ch_i C_1$, $B_i = z_i P_{\mathrm{net}} - ch_i(C_2 - P_i)$ and $ch_{(i \bmod n)+1} = H(m, L, I_{\mathrm{scope}}, \mathsf{SID}, C_1, C_2, L_i, R_i, A_i, B_i)$, setting $x_s = r - ch_s S_s \bmod q$ and $z_s = r_z + ch_s r_{\mathrm{dean}} \bmod q$. \textsf{Link} accepts iff both signatures verify in the same $\mathsf{SID}$ and share $I_{\mathrm{scope}}$.
+\item \emph{Deanonymize and Consent Contract} (Algorithm~4 and Section~6.2~\cite{naghmouchi2026dslrs}). Given $k$ shares $\{D_j\}_{j=1}^k$, Algorithm~4 outputs $P_{\mathrm{out}} = C_2 - \sum_{j=1}^k \lambda_j D_j$. On-chain \texttt{Revoke} accepts $(m', \sigma')$ against active $(m, \sigma)$ whenever $\mathsf{Link}(\sigma, m, \sigma', m') = 1$.
+\end{itemize}
+
+\section{Cryptanalysis of \DS{}}
+\label{sec:attacks}
+
+\subsection{ATK-1: Single-Opener Framing and Suppression}
+
+Section~3.1 (line~126) allows $c < k - 1$ corrupt opener nodes. Theorem~1 claims accountability (Lemma~6) and non-frameability (Corollary~3, where $\mathcal{A}$ holds $S_s$). Because $PP$ omits $P_{\mathrm{net}\text{-}j} = S_{\mathrm{net}\text{-}j} G$ and Algorithm~4 verifies no DLEQ proof on $D_j$, one corrupt opener breaks both properties.
+
+\begin{proposition}[Deterministic Single-Opener Victim Framing and Blind Suppression]
+\label{prop:atk1}
+Let $\sigma$ be an honest signature by $P_s$ with $C_1 = r_{\mathrm{dean}} G$ and $C_2 = P_s + r_{\mathrm{dean}} P_{\mathrm{net}}$. Suppose respondent set $\{1,\dots,k\}$ contains $k - 1$ honest nodes and one corrupt node $j^\star$ ($c = 1 < k - 1$ for all $k \ge 3$).
+\begin{enumerate}
+\item \emph{Universal Victim Framing (\texttt{ATK-1a}).} Knowing $P_s$ (as in Corollary~3) and public indices $\{\omega_i\}_{i=1}^k$, node $j^\star$ submits $D'_{j^\star} = S_{\mathrm{net}\text{-}j^\star} C_1 + \lambda_{j^\star}^{-1}(P_s - P_v^\star)$ for any innocent victim $P_v^\star \in \mathbb{L}$. Algorithm~4 outputs $C_2 - (\sum_{j \ne j^\star} \lambda_j D_j + \lambda_{j^\star} D'_{j^\star}) = P_v^\star$ with probability $1$.
+\item \emph{Zero-Collusion Suppression (\texttt{ATK-1b}).} Without knowing $P_s$, node $j^\star$ samples $\delta \leftarrow \mathbb{Z}_q^\ast$ and submits $D'_{j^\star} = S_{\mathrm{net}\text{-}j^\star} C_1 + \delta G$. Algorithm~4 outputs $P_s - (\lambda_{j^\star}\delta) G \notin \mathbb{L}$ with probability $\ge 1 - (K - 1)/(q - 1)$ and zero blame attribution.
+\end{enumerate}
+\end{proposition}
+
+In Section~6.2 (line~525), \texttt{ATK-1a} writes an innocent patient's public key $P_v^\star$ onto the immutable ledger as \texttt{REVEALED} ($1000/1000$).
+
+\subsection{ATK-2: Sub-Ring Failure, Duplicate Rings and Malleability}
+
+Comparing Algorithms~1--2 against \texttt{DSLRS.py}~\cite{naghmouchi2026dslrsrepo} exposes three structural flaws.
+\begin{enumerate}
+\item \emph{Zero Ad-Hoc Sub-Ring Completeness (\texttt{ATK-2a}).} \texttt{DSLRS.py} stores \texttt{PP.L\_registry = [P\_keys]} (line~277) and checks \texttt{L not in PP.L\_registry} (lines~88, 145). Every proper ad-hoc sub-ring $n_{\min} \le n < K$ and every ring permutation is rejected ($0/1000$), violating Lemma~1.
+\item \emph{Duplicate $1$-User Ring Collapse (\texttt{ATK-2b}).} Paper Algorithms~1--2 check $(L \subseteq \mathbb{L}) \wedge (\mathrm{length}(L) \ge n_{\min})$ without checking $P_i \ne P_j$. The $n$-fold duplicate list $L_{\mathrm{dup}} = (P_s, \dots, P_s)$ passes \textsf{Verify} ($1000/1000$) with zero anonymity. Appending $P_s$ at the end of $L$ (Section~6.2, line~520) without lexicographic sorting also leaks the signer slot $s = n$.
+\item \emph{Scalar Malleability and Unframed Hashing (\texttt{ATK-2c}).} Neither Algorithm~2 nor \texttt{DSLRS.py} checks $0 \le ch_1, x_i, z_i < q$, and \texttt{DSLRS.py} omits curve checks and hash length delimiters. Setting $x'_1 = x_1 + q$ yields a distinct valid signature on the same $(m, \mathsf{SID})$ ($1000/1000$).
+\end{enumerate}
+
+\subsection{ATK-3: Zero-Key Consent Revocation and Rollback}
+
+Section~6.2 (line~523) lets any caller revoke or replace an active \texttt{VALID} consent $(m_{\mathrm{cur}}, \sigma_{\mathrm{cur}})$. The contract requires only $\mathsf{Link}(\sigma_{\mathrm{cur}}, m_{\mathrm{cur}}, \sigma', m') = 1$. Because $I_{\mathrm{scope}} = S_s H_p(P_s \parallel \mathsf{SID})$ never depends on $m$ or transaction order, an outsider Eve holding zero secret keys breaks consent integrity in three ways.
+\begin{enumerate}
+\item \emph{Single-Record Self-Revocation (\texttt{ATK-3a}).} From one on-chain record $(m_1, \sigma_1)$, Eve submits $(m_1, \sigma_1)$ or malleated $(m_1, \sigma'_1)$ ($x'_1 = x_1 + q$) to \texttt{Revoke}, passing \textsf{Link} and marking the original record \texttt{REVOKED} ($1000/1000$).
+\item \emph{Historical Consent Rollback (\texttt{ATK-3b}).} After a patient tightens consent from $(m_1, \sigma_1)$ to $(m_2, \sigma_2)$ in project $\mathsf{SID}$, Eve replays public $(m_1, \sigma_1)$ into \texttt{Revoke}. Since $\mathsf{Link}(\sigma_2, m_2, \sigma_1, m_1) = 1$, the contract revokes $m_2$ and reinstates $m_1$ as \texttt{VALID} ($1000/1000$).
+\item \emph{Permanent \texttt{'REV'} Lockout (\texttt{ATK-3c}).} Once a patient ever submits $(\texttt{'REV'}, \sigma_{\mathrm{rev}})$ in $\mathsf{SID}$, Eve replays $(\texttt{'REV'}, \sigma_{\mathrm{rev}})$ to revoke every future re-consent $(m_3, \sigma_3)$ in $\mathsf{SID}$ ($1000/1000$).
+\end{enumerate}
+
+\subsection{ATK-4: Double Collapse of Lemma 5 DDH Reduction}
+
+Appendix~A.5 (lines~672--699) reduces DDH tuple $(G, A = a G, B = b G, Z)$ to Cross-Scope Unlinkability (Lemma~5). Simulator $\mathcal{B}$ sets $P_u = a G$, $P_v = x G$ (known $x$), $H_p(P_u \parallel \mathsf{SID}_1^\ast) = B$, $H_p(P_v \parallel \mathsf{SID}_1^\ast) = x^{-1} Z$ and $I_{\mathrm{scope}}^{\sigma_2} = Z$, while holding $S_{\mathrm{net}}$ from honest \textsf{Setup}.
+
+\begin{proposition}[Key-Image Collision and Witness Mismatch in Lemma~5]
+\label{prop:atk4}
+In Appendix~A.5, whenever $Z = a b G$, distinct users $P_u \ne P_v$ have identical key images $I_{\mathrm{scope}}(P_u, \mathsf{SID}_1^\ast) = a(b G) = a b G = x(x^{-1} a b G) = I_{\mathrm{scope}}(P_v, \mathsf{SID}_1^\ast)$, contradicting Lemma~4. For any random $Z = c G$ ($c \ne a b$), $I_{\mathrm{scope}}^{\sigma_2} = Z$ equals $P_v$'s key image $x(x^{-1} Z)$, whereas encrypting $P_u$ in $C_2^{\sigma_2}$ yields $C_2^{\sigma_2} - S_{\mathrm{net}} C_1^{\sigma_2} = P_u \ne P_v$, which lies outside the support of \textsf{Sign}.
+\end{proposition}
+
+Appendix~A.5 also programs $H_p(\cdot \parallel \mathsf{SID}_1^\ast)$ after $\mathcal{A}$ chooses $\mathsf{SID}_1^\ast$ despite allowing learning-phase $H_p$ queries. Lemma~3 likewise omits the $H_p$ programming needed to simulate $O_s$ on unknown $P_v$.
+
+\section{Repaired Framework: \SFDS{}}
+\label{sec:repair}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.95\textwidth]{figures/fig_dslrs_evaluation.pdf}
+\caption{Empirical C11 evaluation across $1000$ trials and $100$-iteration latency sweeps ($n \in \{8, 16, 32\}$, $N = 12, k = 8$) over $256$-bit \texttt{secp256k1} with SHA-256 on AMD Ryzen TR 7960X comparing \DS{}~\cite{naghmouchi2026dslrs,naghmouchi2026dslrsrepo} against \SFDS{}.}
+\label{fig:eval}
+\end{figure*}
+
+\subsection{Protocol and Consent-Contract Specification}
+
+\SFDS{} uses length-framed domain-separated random oracles $H_{\mathrm{ch}}, H_{\mathrm{dleq}} : \{0,1\}^\ast \to \mathbb{Z}_q$ and $H_p : \{0,1\}^\ast \to \mathbb{G}^\ast$ ($\mathbb{G}^\ast = \mathbb{G} \setminus \{\mathcal{O}\}$).
+\begin{itemize}
+\item \textsf{Setup}: Verifiable Feldman DKG~\cite{feldman1987practical,gennaro2007dkg} publishes $P_{\mathrm{net}} = S_{\mathrm{net}} G$, indices $\{\omega_j\}_{j=1}^N$ and per-node share keys $\{P_{\mathrm{net}\text{-}j} = S_{\mathrm{net}\text{-}j} G\}_{j=1}^N$ in $PP$ satisfying $\sum_{j \in \mathcal{S}} \lambda_{j,\mathcal{S}} P_{\mathrm{net}\text{-}j} = P_{\mathrm{net}}$ for every $k$-subset $\mathcal{S}$. Registered keys form set $\mathbb{L} \subset \mathbb{G}^\ast$.
+\item \textsf{Sign} and \textsf{Verify}: Any valid sub-ring $L = (P_1,\dots,P_n)$ must satisfy $n_{\min} \le n \le K$, $\{P_i\}_{i=1}^n \subseteq \mathbb{L}$ and strict lexicographic compressed-point order $P_1 \prec P_2 \prec \dots \prec P_n$. \textsf{Sign} sorts $L$, samples $r, r_{\mathrm{dean}}, r_z \leftarrow \mathbb{Z}_q^\ast$ (resampling $r_{\mathrm{dean}}$ if $C_2 = \mathcal{O}$), closes the ring loop via $H_{\mathrm{ch}}$ and outputs $\sigma = (I_{\mathrm{scope}}, L, \mathsf{SID}, C_1, C_2, ch_1, \{x_i, z_i\}_{i=1}^n)$ ($97n + 163\,\mathrm{B}$, dropping static $P_{\mathrm{net}} \in PP$). \textsf{Verify} enforces strictly sorted $L$, $I_{\mathrm{scope}}, C_1, C_2 \in \mathbb{G}^\ast$ and $0 \le ch_1, x_i, z_i < q$.
+\item \textsf{GenShare} and \textsf{Deanonymize}: Node $j$ outputs $\tau_j = (\omega_j, D_j = S_{\mathrm{net}\text{-}j} C_1, c_j, s_j)$ ($101\,\mathrm{B}$) with Chaum--Pedersen DLEQ proof~\cite{chaum1992wallet} $c_j = H_{\mathrm{dleq}}(\omega_j, P_{\mathrm{net}\text{-}j}, C_1, D_j, k_j G, k_j C_1)$ and $s_j = k_j - c_j S_{\mathrm{net}\text{-}j} \bmod q$. \textsf{VerifyShare} checks $D_j \in \mathbb{G}^\ast$, $c_j, s_j \in \mathbb{Z}_q$ and $c_j = H_{\mathrm{dleq}}(\omega_j, P_{\mathrm{net}\text{-}j}, C_1, D_j, s_j G + c_j P_{\mathrm{net}\text{-}j}, s_j C_1 + c_j D_j)$. \textsf{Deanonymize} logs $\mathsf{BLAME}(\omega_j)$ for any invalid share and interpolates $k$ verified shares to recover $P_s \in \mathbb{L}$.
+\item \textsf{Sequence-Bound Consent Contract}: Each slot $\mathsf{state}[\mathsf{SID}, I_{\mathrm{scope}}]$ tracks $(\mathsf{status}, \mathsf{seq}, \mathsf{dig})$. \textsf{Publish} accepts $\mathsf{op} = \texttt{PUB}$ at $\mathsf{seq} = 0$, $\mathsf{prev} = 0^{32}$. \textsf{Transition} accepts $m_{\mathrm{new}} = (\mathsf{op}, \mathsf{SID}, \mathsf{seq}', \mathsf{prev}, h_{\mathrm{body}})$ iff $\mathsf{seq}' = \mathsf{seq} + 1$, $\mathsf{prev} = \mathsf{dig}$, $\mathsf{op} \in \{\texttt{UPD}, \texttt{REV}\}$ from \texttt{VALID} (or \texttt{RECONSENT} from \texttt{REVOKED}) and $\mathsf{Verify}(m_{\mathrm{new}}, \sigma_{\mathrm{new}}, PP) = 1$, updating $\mathsf{dig} \leftarrow H_{\mathrm{tx}}(m_{\mathrm{new}}, \sigma_{\mathrm{new}})$.
+\end{itemize}
+
+\begin{theorem}[Unframeable Threshold Accountability, Replay-Free Consent and Dual-DDH Unlinkability]
+\label{thm:main}
+In the ROM under ECDLP and DDH over $\mathbb{G}$, \SFDS{} satisfies four guarantees.
+\begin{enumerate}
+\item \emph{Sub-Ring Completeness and Strict Non-Malleability.} Every $n$-subset of $\mathbb{L}$ ($n \ge n_{\min}$) containing $P_s$ yields a unique sorted duplicate-free ring $L$ passing \textsf{Verify} with probability $1$. \textsf{Verify} rejects duplicate rings and unreduced scalars.
+\item \emph{Strong EUF-CMA and Arbitrary-Coalition Non-Frameability.} Programming $H_p(P_i \parallel \mathsf{SID}) = \alpha_{i,\mathsf{SID}} G$ simulates $O_s$ via $I_{\mathrm{scope}} = \alpha_{i,\mathsf{SID}} P_i$ without $S_i$. Multi-user forking~\cite{herranz2003forking} extracts $(S_s, r_{\mathrm{dean}})$ simultaneously. Under DLEQ soundness, no coalition of $c \le N$ corrupt openers can frame $P_v^\star \ne P_s$ (error $\le q_H / q$), and any $k$ honest respondents ($c \le N - k$) guarantee liveness.
+\item \emph{Replay-Free Consent Integrity.} Every historical transaction carries $\mathsf{seq}_{\mathrm{old}} \le \mathsf{seq}$ and fails \textsf{Transition} unconditionally. Unauthorized transitions reduce to Strong EUF-CMA.
+\item \emph{Collision-Free Dual-DDH Cross-Scope Unlinkability.} Game~1 replaces $C_2^{\sigma_2}$ with uniform $U \leftarrow \mathbb{G}^\ast$ via DDH on $(G, P_{\mathrm{net}}, C_1^{\sigma_2})$ while computing $I_{\mathrm{scope}}^{\sigma_2}$ honestly. Game~2 guesses $(u^\star, t^\star)$ ($P_{j_b}^\ast = P_{u^\star}$, $\mathsf{SID}_1^\ast = \mathsf{SID}_{t^\star}$) with probability $1/(K P)$, sets $H_p(P_{u^\star} \parallel \mathsf{SID}_{t^\star}) = B$ before learning queries, keeps independent $\alpha_{i,t} G$ elsewhere (zero cross-user collision) and replaces $I_{\mathrm{scope}}^{\sigma_2}$ by uniform $R \leftarrow \mathbb{G}^\ast$, giving $\mathsf{Adv}^{\mathrm{CSU}}(\mathcal{A}) \le \mathsf{Adv}^{\mathrm{DDH}}_{\mathcal{B}_1} + K P \cdot \mathsf{Adv}^{\mathrm{DDH}}_{\mathcal{B}_2} + 2(q_H + n q_S + n)/q$.
+\end{enumerate}
+\end{theorem}
+
+\section{Formal Verification and C11 Evaluation}
+\label{sec:eval}
+
+\begin{table}[!t]
+\caption{Comparison of \DS{}~\cite{naghmouchi2026dslrs,naghmouchi2026dslrsrepo} and \SFDS{} ($1000$ $256$-Bit \texttt{secp256k1} C11 Trials on AMD Ryzen TR 7960X)}
+\label{tab:comp}
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Metric / Security Property & \DS{}~\cite{naghmouchi2026dslrs,naghmouchi2026dslrsrepo} & \SFDS{} (Ours) \\
+\midrule
+Sig Size ($n = 8$ / $16$ / $32$) & $972$ / $1748$ / $3300\,\mathrm{B}$ & $\mathbf{939}$ / $\mathbf{1715}$ / $\mathbf{3267\,\mathrm{B}}$ ($\mathbf{-33\,\mathrm{B}}$) \\
+ATK-1a $1$-Opener Victim Framing & Broken ($1000 / 1000$, $100\%$) & $\mathbf{0 / 1000}$ ($1000/1000$ blamed \& open) \\
+ATK-1b $1$-Opener Blind Suppress & Broken ($1000 / 1000$, no blame) & $\mathbf{0 / 1000}$ ($1000/1000$ blamed \& open) \\
+ATK-2a Sub-Ring Honest ($n{=}8{<}32$) & $0 / 1000$ (\texttt{DSLRS.py} fails) & $\mathbf{1000 / 1000}$ ($\mathbf{100\%}$ sorted sub-ring) \\
+ATK-2b/c Dup-Ring / $x_0{+}q$ Malleab. & $1000 / 1000$ / $1000 / 1000$ & $\mathbf{0 / 1000}$ / $\mathbf{0 / 1000}$ \\
+ATK-3a/b/c $0$-Key Revoke/Rollback & $1000 / 1000$ all three attacks & $\mathbf{0 / 1000}$ ($1000/1000$ owner lifecycle) \\
+ATK-4 Lemma~5 Real-DDH Collision & $1000 / 1000$ cross-user collide & $\mathbf{0 / 1000}$ ($\mathsf{Adv}^{\mathrm{CSU}} = 0.0170$) \\
+C11 \textsf{Sign} / \textsf{Verify} ($n = 8$) & $4.18\,\mathrm{ms}$ / $4.13\,\mathrm{ms}$ & $4.23\,\mathrm{ms}$ / $4.16\,\mathrm{ms}$ ($+1.2\%$ / $+0.7\%$) \\
+C11 \textsf{Deanonymize} ($k = 8, N = 12$) & $0.42\,\mathrm{ms}$ (no share check) & $\mathbf{2.37\,\mathrm{ms}}$ ($8\times$ Chaum--Pedersen) \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\textbf{Machine-Checked Lean~4.31.0 Proofs.} We mechanized twenty-eight theorems across five Lean~4.31.0~\cite{moura2021lean4} modules (\texttt{VerifiedSFDSLRS}). Module~1 proves honest threshold opening, $1$-opener framing (\texttt{ATK-1a}) and blind suppression (\texttt{ATK-1b}). It also proves Chaum--Pedersen completeness, special-soundness share uniqueness and unframeable opening. Module~2 proves \texttt{DSLRS.py} sub-ring rejection (\texttt{ATK-2a}), duplicate-ring acceptance (\texttt{ATK-2b}) and $x + m q$ malleability (\texttt{ATK-2c}). It further proves sorted \texttt{Nodup} enforcement, reduced-scalar injectivity and length-framed injectivity. Module~3 proves self-revocation, v1 rollback, \texttt{'REV'} lockout (\texttt{ATK-3}) and monotonic sequence replay immunity. Module~4 proves the Lemma~5 DDH key-image collision and witness mismatch (\texttt{ATK-4}), programmed-$H_p$ simulation, the dual-DDH bound and dual-witness forking extraction. Module~5 proves loop completeness, scoped linkability, $33\,\mathrm{B}$ wire savings and the end-to-end capstone. Cold compilation under \texttt{-DwarningAsError=true} and \texttt{\#print axioms} confirmed zero \texttt{sorryAx}.
+
+\textbf{256-Bit \texttt{secp256k1} C11 Evaluation.} We built $256$-bit $\mathbb{F}_p$, $\mathbb{Z}_q$, Jacobian \texttt{secp256k1} and SHA-256 in C11 (\texttt{Clang 22 -O3}) on an x86-64 workstation (Table~\ref{tab:comp}, Fig.~\ref{fig:eval}). Across $1000$ trials ($K = 32, N = 12, k = 8, n = 8$), \DS{} suffered $1000/1000$ $1$-opener framing, blind suppression and zero-key consent rollbacks. It also recorded $0/1000$ \texttt{DSLRS.py} sub-ring acceptance, $1000/1000$ duplicate-ring and $x_0 + q$ acceptance and $1000/1000$ Lemma~5 collisions. \SFDS{} achieved $1000/1000$ sub-ring verification, blame attribution, honest consent transitions and same-scope linking with $0/1000$ exploits and empirical $\mathsf{Adv}^{\mathrm{CSU}} = 0.0170$. At $n \in \{8, 16, 32\}$, \SFDS{} signs in $4.23 / 8.52 / 16.96\,\mathrm{ms}$, verifies $8\times$DLEQ threshold opening in $2.37\,\mathrm{ms}$ ($\mathcal{O}(k)$) and saves $33\,\mathrm{B}$ per signature.
+
+\section{Conclusion}
+\label{sec:conclusion}
+
+\DS{}~\cite{naghmouchi2026dslrs,naghmouchi2026dslrsrepo} lets one corrupt opener frame innocent users and permits zero-key consent rollback. Its code rejects proper sub-rings while its specification admits $1$-user rings and a colliding DDH proof. \SFDS{} restores blame-attributable threshold accountability, sorted sub-ring soundness, replay-free consent transitions and dual-DDH cross-scope unlinkability with $33\,\mathrm{B}$ smaller signatures and twenty-eight Lean~4.31.0 proofs.
+
+\textbf{Preliminary Work Notice.} This document is an unrefereed preliminary working draft released strictly ``AS IS'' for academic verification. All intellectual property and credit for external schemes remain exclusively with their original authors.
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\end{document}

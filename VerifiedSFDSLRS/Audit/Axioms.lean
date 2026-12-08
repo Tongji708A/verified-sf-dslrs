@@ -1,0 +1,41 @@
+import VerifiedSFDSLRS
+
+/-!
+# Transitive Axiom Audit for `VerifiedSFDSLRS` (All 28 Exported Theorems)
+
+Ensures zero `sorryAx`, zero custom `axiom` declarations, and only standard Lean 4
+foundational axioms (`propext`, `Classical.choice`, `Quot.sound`).
+-/
+
+#print axioms VerifiedSFDSLRS.dslrs_honest_deanonymize_correct
+#print axioms VerifiedSFDSLRS.atk1a_single_corrupt_opener_frames_any_victim
+#print axioms VerifiedSFDSLRS.atk1b_single_corrupt_opener_suppresses_accountability
+#print axioms VerifiedSFDSLRS.sf_dleq_completeness
+#print axioms VerifiedSFDSLRS.sf_dleq_special_soundness_extraction
+#print axioms VerifiedSFDSLRS.sf_verifiable_deanonymize_unframeable
+
+#print axioms VerifiedSFDSLRS.atk2a_dslrs_py_rejects_every_proper_subring
+#print axioms VerifiedSFDSLRS.atk2b_dslrs_paper_accepts_singleton_duplicate_ring
+#print axioms VerifiedSFDSLRS.atk2c_unbounded_scalar_malleability_collision
+#print axioms VerifiedSFDSLRS.sf_canonical_sorted_ring_nodup_and_blocks_duplicates
+#print axioms VerifiedSFDSLRS.sf_canonical_scalar_uniqueness
+#print axioms VerifiedSFDSLRS.sf_length_framed_encoding_injective
+
+#print axioms VerifiedSFDSLRS.atk3a_dslrs_link_reflexive_self_revocation
+#print axioms VerifiedSFDSLRS.atk3b_dslrs_historical_consent_rollback
+#print axioms VerifiedSFDSLRS.atk3c_dslrs_permanent_rev_lockout
+#print axioms VerifiedSFDSLRS.sf_consent_strict_monotonic_no_replay
+#print axioms VerifiedSFDSLRS.sf_consent_honest_lifecycle_completeness
+
+#print axioms VerifiedSFDSLRS.atk4a_lemma5_real_ddh_cross_user_keyimage_collision
+#print axioms VerifiedSFDSLRS.atk4b_lemma5_always_matches_pv_and_mismatches_elgamal
+#print axioms VerifiedSFDSLRS.sf_programmed_hp_signing_oracle_exact
+#print axioms VerifiedSFDSLRS.sf_dual_ddh_csu_hybrid_bound
+#print axioms VerifiedSFDSLRS.sf_dual_ddh_single_target_no_collision
+#print axioms VerifiedSFDSLRS.sf_ring_forking_witness_extraction
+
+#print axioms VerifiedSFDSLRS.sf_dslrs_ring_loop_completeness
+#print axioms VerifiedSFDSLRS.sf_dslrs_scoped_linkability_completeness
+#print axioms VerifiedSFDSLRS.sf_dslrs_scoped_linkability_soundness
+#print axioms VerifiedSFDSLRS.sf_dslrs_wire_size_saving
+#print axioms VerifiedSFDSLRS.sf_dslrs_end_to_end_security_capstone
