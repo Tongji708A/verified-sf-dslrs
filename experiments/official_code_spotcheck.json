@@ -1,0 +1,21 @@
+{
+  "official_commit_note": "DSLRS.py from montassar-isbored/DSLRS-simple, unmodified",
+  "params": {
+    "K": 8,
+    "N": 12,
+    "k": 8,
+    "n_subring": 4,
+    "trials": 10
+  },
+  "full_ring_demo_config_sign_verify_ok": 10,
+  "subring_rejected_under_demo_registry": 10,
+  "subring_accepted_after_registering_it": 10,
+  "duplicate_ring_rejected_under_demo_registry": 10,
+  "duplicate_ring_accepted_if_registered": 10,
+  "x0_plus_q_accepted_by_verify": 10,
+  "z0_plus_q_accepted_by_verify": 10,
+  "ch0_plus_q_accepted_by_verify": 0,
+  "older_record_links_to_newer_record": 10,
+  "one_shifted_share_outputs_chosen_victim": 10,
+  "one_random_shift_output_outside_registry": 10
+}

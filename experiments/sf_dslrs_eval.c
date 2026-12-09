@@ -1,14 +1,25 @@
 /*
  * sf_dslrs_eval.c
  *
- * Reproducible C11 empirical falsification of DSLRS ("Deanonymizable Scoped
- * Linkable Ring Signatures", arXiv:2605.11715v2 & official reference repo
- * montassar-isbored/DSLRS-simple) over the exact 256-bit secp256k1 elliptic
- * curve E(F_p): y^2 = x^3 + 7 (mod p) with prime subgroup order q and SHA-256,
- * alongside verification and same-machine microbenchmarks of our repaired
- * SF-DSLRS scheme.
+ * Independent C11 reimplementation used in a preliminary analysis of DSLRS
+ * ("Deanonymizable Scoped Linkable Ring Signatures", arXiv:2605.11715v2) over
+ * secp256k1 (y^2 = x^3 + 7 mod p, prime subgroup order q) with SHA-256, plus a
+ * candidate variant (SF-DSLRS) and microbenchmarks of both.
  *
- * Platform: AMD Ryzen TR 7960X (AMD Ryzen TR 7960X, Clang 22 -O3 -std=c11 -Wall -Wextra -Werror)
+ * Scope and caveats:
+ *  - The "DSLRS" functions below are our own transcription of Algorithms 1-4
+ *    of the paper. They do NOT execute the authors' Python code. Where a
+ *    check is labelled "DSLRS.py", it emulates the registry check of the
+ *    official demo script in its default configuration (one admitted ring
+ *    equal to the full key list); see official_code_spotcheck.py for checks
+ *    that call the unmodified official script.
+ *  - Several counters record deterministic algebraic consequences (for
+ *    example, a shifted decryption share always shifts the output). They
+ *    are sanity checks of the reimplementation, not statistical evidence.
+ *  - The SF-DSLRS functions are a candidate design. Passing these tests does
+ *    not establish its security.
+ *  - Timings are wall-clock measurements of this C11 code only and are not
+ *    comparable with the Python timings reported in the original paper.
  */
 
 #include <stdint.h>
@@ -1300,7 +1311,7 @@ static bool sf_dslrs_link(const sf_dslrs_sig_t *s1, const uint8_t *m1, size_t l1
 }
 
 /* =========================================================================
- * 8. Dynamic Clinical-Trial Consent Smart Contract (§6.2 vs Repaired SF-DSLRS)
+ * 8. Dynamic Clinical-Trial Consent Workflow (Section 5.2 vs Candidate SF-DSLRS)
  * ========================================================================= */
 
 typedef enum {
@@ -1455,7 +1466,7 @@ int main(void) {
         return 1;
     }
     csprng_t rng;
-    csprng_init(&rng, "SF-DSLRS-TR7960X-20261208");
+    csprng_init(&rng, "SF-DSLRS-EVAL-20261209");
     for (int t = 0; t < 200; t++) {
         fq_t a = csprng_fq_nonzero(&rng);
         fq_t b = csprng_fq_nonzero(&rng);
@@ -1491,15 +1502,14 @@ int main(void) {
     int atk2b_dslrs_paper_dupring_ok = 0, atk2b_sf_dupring_ok = 0;
     int atk2c_dslrs_malleable_ok = 0, atk2c_sf_malleable_ok = 0;
 
-    int atk3a_dslrs_self_revoke = 0, atk3a_sf_self_revoke = 0;
     int atk3b_dslrs_rollback = 0, atk3b_sf_rollback = 0;
     int atk3c_dslrs_rev_lockout = 0, atk3c_sf_rev_lockout = 0, atk3c_sf_owner_ok = 0;
 
+    /* Deterministic algebraic checks of Appendix A.5 proof expressions */
     int atk4_ddh_keyimage_collision = 0;
     int atk4_rand_witness_mismatch = 0;
-    int sf_csu_same_guess_hits = 0;
 
-    printf("Running %d Monte Carlo trials across ATK-1..ATK-4 and SF-DSLRS...\n", TRIALS);
+    printf("Running %d local C11 checks across DSLRS baseline and candidate SF-DSLRS...\n", TRIALS);
 
     for (int tr = 0; tr < TRIALS; tr++) {
         int s_user = tr % K;
@@ -1559,11 +1569,13 @@ int main(void) {
         fq_t lam_sub[MAX_N];
         compute_lagrange_at_zero(om_sub, k, lam_sub);
 
-        /* ATK-1a: Node 0 (c = 1) shifts D'_0 = D_0 + lam_0^{-1} * (P_s - P_v) */
+        /* ATK-1a: Node 0 (c = 1) observes k-1 public shares D_hon[1..k-1] and combines them
+         * with its own honest share D_hon[0] to recover P_s_rec locally before shifting D'_0 */
+        ec_aff_t P_s_rec = dslrs_deanonymize(dsig_paper.C2, D_hon, om_sub, k);
         ec_aff_t D_frame[MAX_N];
         for (int j = 0; j < k; j++) D_frame[j] = D_hon[j];
         fq_t lam0_inv = fq_inv(lam_sub[0]);
-        ec_aff_t delta_pt = ec_mul(lam0_inv, ec_sub_aff(P_s, P_v));
+        ec_aff_t delta_pt = ec_mul(lam0_inv, ec_sub_aff(P_s_rec, P_v));
         D_frame[0] = ec_add_aff(D_hon[0], delta_pt);
 
         ec_aff_t p_out_frame = dslrs_deanonymize(dsig_paper.C2, D_frame, om_sub, k);
@@ -1576,11 +1588,14 @@ int main(void) {
         for (int j = 0; j < k + 1; j++) { /* k + 1 = 9 respondents: 1 corrupt + 8 honest */
             sf_dslrs_gen_share(&pp, j, sfsig1.C1, &rng, &sf_shares[j]);
         }
-        /* Corrupt node 0 shifts D_0 to frame P_v and attempts random/forged DLEQ proof */
+        /* Corrupt node 0 recovers P_s_rec_sf from k-1 honest shares + its own share, then shifts D_0 */
+        ec_aff_t sf_D_hon[MAX_N];
+        for (int j = 0; j < k; j++) sf_D_hon[j] = sf_shares[j].D;
+        ec_aff_t P_s_rec_sf = dslrs_deanonymize(sfsig1.C2, sf_D_hon, om_sub, k);
         fq_t sf_lam[MAX_N];
         compute_lagrange_at_zero(om_sub, k, sf_lam);
         sf_shares[0].D = ec_add_aff(sf_shares[0].D,
-                                    ec_mul(fq_inv(sf_lam[0]), ec_sub_aff(P_s, P_v)));
+                                    ec_mul(fq_inv(sf_lam[0]), ec_sub_aff(P_s_rec_sf, P_v)));
 
         /* First test with only k=8 shares (1 corrupt + 7 honest): must blame node 0 & NEVER frame P_v! */
         ec_aff_t sf_p_out8;
@@ -1653,22 +1668,19 @@ int main(void) {
             atk2c_sf_malleable_ok++;
         }
 
-        /* --- ATK-3: Zero-Key Clinical-Trial Consent Revocation & State Rollback (§6.2) --- */
-        /* Alice publishes v1 consent (msg1, dsig_paper) and updates to v2 (msg2, dsig_paper2) */
+        /* --- Section 5.2 Link-only Consent Replay Checks (ATK-3b & ATK-3c) --- */
+        /* Note: DSLRS-simple contains no smart-contract code; these checks evaluate
+         * the Link-based transition rule described in Section 5.2 (line 523). */
         dslrs_sig_t dsig_paper2, dsig_rev;
         dslrs_sign(msg2, 32, S_s, L_sub, n_ring, "SID_PROJECT_A", &pp, false, &rng, &dsig_paper2);
         const uint8_t *rev_lit = (const uint8_t *)"REV";
         dslrs_sign(rev_lit, 3, S_s, L_sub, n_ring, "SID_PROJECT_A", &pp, false, &rng, &dsig_rev);
 
-        /* ATK-3a: Zero-key outsider Eve submits malleated (msg1, dsig_mal) to Revoke against (msg1, dsig_paper) */
-        if (dslrs_link(&dsig_paper, msg1, 32, &dsig_mal, msg1, 32, &pp, false)) {
-            atk3a_dslrs_self_revoke++;
-        }
-        /* ATK-3b: Zero-key outsider Eve replays historical v1 (msg1, dsig_paper) to Revoke active v2 (msg2, dsig_paper2) */
+        /* ATK-3b: Outsider Eve replays historical v1 (msg1, dsig_paper) against active v2 (msg2, dsig_paper2) */
         if (dslrs_link(&dsig_paper2, msg2, 32, &dsig_paper, msg1, 32, &pp, false)) {
             atk3b_dslrs_rollback++;
         }
-        /* ATK-3c: After Alice revokes with ('REV', dsig_rev) and re-consents v3, Eve replays ('REV', dsig_rev) */
+        /* ATK-3c: If Alice re-consents v3 in same SID after ('REV', dsig_rev), Eve replays ('REV', dsig_rev) */
         uint8_t msg3[32];
         csprng_bytes(&rng, msg3, 32);
         dslrs_sig_t dsig_paper3;
@@ -1677,7 +1689,7 @@ int main(void) {
             atk3c_dslrs_rev_lockout++;
         }
 
-        /* Repaired SF-DSLRS sequence-bound target-committed consent lifecycle */
+        /* Candidate SF-DSLRS sequence-bound, predecessor-committed consent lifecycle */
         sf_consent_slot_t slot;
         memset(&slot, 0, sizeof(slot));
 
@@ -1692,14 +1704,6 @@ int main(void) {
         sf_dslrs_sig_t csig0;
         sf_dslrs_sign(raw0, 120, S_s, L_sub, n_ring, "SID_PROJECT_A", &pp, &rng, &csig0);
         bool pub_ok = sf_contract_publish(&slot, &p0, &csig0, &pp);
-
-        /* Eve tries ATK-3a: self-replay or malleated csig0 on transition */
-        sf_dslrs_sig_t csig0_mal = csig0;
-        csig0_mal.x[0].q_multiple = 1;
-        if (sf_contract_transition(&slot, &p0, &csig0, &pp) ||
-            sf_contract_transition(&slot, &p0, &csig0_mal, &pp)) {
-            atk3a_sf_self_revoke++;
-        }
 
         /* Alice honestly updates to v2 (seq = 1) */
         memset(&p1_upd, 0, sizeof(p1_upd));
@@ -1751,7 +1755,7 @@ int main(void) {
             atk3c_sf_rev_lockout++;
         }
 
-        /* --- ATK-4: Empirical Verification of Appendix A.5 Lemma 5 Reduction Collapse --- */
+        /* --- ATK-4: algebraic check of the Appendix A.5 oracle programming (proof-level remark) --- */
         fq_t a_ddh = csprng_fq_nonzero(&rng);
         fq_t b_ddh = csprng_fq_nonzero(&rng);
         fq_t c_rand = csprng_fq_nonzero(&rng);
@@ -1781,69 +1785,32 @@ int main(void) {
         /* Whether B encrypts P_u or P_v in C2_sim, check if (I_scope=Z_rand, C1_sim, C2_sim) matches a single user! */
         ec_aff_t C2_if_u = ec_add_aff(P_u_sim, ec_mul(r_d, pp.P_net));
         ec_aff_t dec_u = ec_sub_aff(C2_if_u, ec_mul(pp.S_net, C1_sim));
-        /* dec_u == P_u_sim, yet Z_rand == I_v_true != I_u_true -> impossible hybrid outside Sign! */
+        /* dec_u == P_u_sim, yet Z_rand == I_v_true != I_u_true -> witness-mismatched hybrid */
         if (ec_aff_eq(dec_u, P_u_sim) && ec_aff_eq(Z_rand, I_v_true) && !ec_aff_eq(Z_rand, I_u_true)) {
             atk4_rand_witness_mismatch++;
         }
-
-        /* Repaired SF-DSLRS Cross-Scope Unlinkability empirical distinguisher test */
-        int b_bit = (int)(csprng_u32(&rng) & 1U);
-        fq_t sk_chal = (b_bit == 0) ? S_s : pp.user_sk[v_user];
-        ec_aff_t L_both[MAX_RING];
-        bool used_b[MAX_K] = {false};
-        used_b[s_user] = true;
-        used_b[v_user] = true;
-        L_both[0] = P_s;
-        L_both[1] = P_v;
-        int cb = 2;
-        while (cb < n_ring) {
-            int cand = (int)(csprng_u32(&rng) % (uint32_t)K);
-            if (!used_b[cand]) { used_b[cand] = true; L_both[cb++] = pp.registry[cand]; }
-        }
-        sf_dslrs_sig_t csu_s1, csu_s2;
-        sf_dslrs_sign(msg1, 32, S_s, L_both, n_ring, "SID_PROJECT_A", &pp, &rng, &csu_s1);
-        sf_dslrs_sign(msg1, 32, sk_chal, L_both, n_ring, "SID_PROJECT_B", &pp, &rng, &csu_s2);
-        /* Simple parity-correlation distinguisher over compressed (I_scope_1, I_scope_2, C2_2) */
-        uint8_t e1[33], e2[33], ec2[33];
-        ec_encode_compressed(csu_s1.I_scope, e1);
-        ec_encode_compressed(csu_s2.I_scope, e2);
-        ec_encode_compressed(csu_s2.C2, ec2);
-        sha256_ctx_t dc;
-        sha256_init(&dc);
-        sha256_update(&dc, e1, 33);
-        sha256_update(&dc, e2, 33);
-        sha256_update(&dc, ec2, 33);
-        uint8_t ddig[32];
-        sha256_final(&dc, ddig);
-        int b_guess = (int)(ddig[0] & 1U);
-        if (b_guess == b_bit) sf_csu_same_guess_hits++;
     }
 
-    double adv_csu = ((double)sf_csu_same_guess_hits / (double)TRIALS) - 0.5;
-    if (adv_csu < 0.0) adv_csu = -adv_csu;
-
-    printf("\n=== 1,000-Trial Empirical Falsification & Repair Summary ===\n");
+    printf("\n=== 1,000-trial checks on the local C11 reimplementation ===\n");
     printf("Full-ring DSLRS.py honest Verify (100 trials) : %d / 100\n", dslrs_full_honest_ok);
     printf("ATK-1a Single-Opener Framing (DSLRS vs SF)    : %d/%d vs %d/%d (Blamed: %d/%d, Recovered w/ 9th: %d/%d)\n",
            atk1a_dslrs_framed, TRIALS, atk1a_sf_framed, TRIALS, atk1a_sf_blamed, TRIALS, atk1a_sf_recovered, TRIALS);
-    printf("ATK-1b Single-Opener Suppression (DSLRS vs SF): %d/%d vs %d/%d (Blamed: %d/%d)\n",
+    printf("ATK-1b Single-Opener Corruption (DSLRS vs SF) : %d/%d vs %d/%d (Blamed: %d/%d)\n",
            atk1b_dslrs_suppressed, TRIALS, atk1b_sf_suppressed, TRIALS, atk1b_sf_blamed, TRIALS);
-    printf("ATK-2a Ad-Hoc Sub-Ring Completeness (n=8<32)  : DSLRS.py %d/%d vs SF-DSLRS %d/%d\n",
+    printf("Obs-2a Sub-Ring Check (DSLRS.py demo vs SF)   : %d/%d vs %d/%d\n",
            atk2a_dslrs_py_subring_ok, TRIALS, atk2a_sf_subring_ok, TRIALS);
-    printf("ATK-2b Duplicate 1-User Ring Accepted         : DSLRS Alg.2 %d/%d vs SF-DSLRS %d/%d\n",
+    printf("Obs-2b Duplicate List Ring Accepted (Alg.2)   : %d/%d vs %d/%d\n",
            atk2b_dslrs_paper_dupring_ok, TRIALS, atk2b_sf_dupring_ok, TRIALS);
-    printf("ATK-2c Unreduced-Scalar Malleability (x0+q)   : DSLRS %d/%d vs SF-DSLRS %d/%d\n",
+    printf("Obs-2c Non-Canonical Scalar Tag (x0+q)        : %d/%d vs %d/%d\n",
            atk2c_dslrs_malleable_ok, TRIALS, atk2c_sf_malleable_ok, TRIALS);
-    printf("ATK-3a Zero-Key Self/Malleated Revoke (§6.2)  : DSLRS %d/%d vs SF-DSLRS %d/%d\n",
-           atk3a_dslrs_self_revoke, TRIALS, atk3a_sf_self_revoke, TRIALS);
-    printf("ATK-3b Zero-Key Historical Consent Rollback   : DSLRS %d/%d vs SF-DSLRS %d/%d\n",
+    printf("Obs-3b Sec. 5.2 Link-Only Historical Replay   : %d/%d vs %d/%d\n",
            atk3b_dslrs_rollback, TRIALS, atk3b_sf_rollback, TRIALS);
-    printf("ATK-3c Zero-Key Permanent 'REV' Lockout       : DSLRS %d/%d vs SF-DSLRS %d/%d (Owner lifecycle: %d/%d)\n",
+    printf("Obs-3c Sec. 5.2 Link-Only 'REV' Replay        : %d/%d vs %d/%d (Owner lifecycle: %d/%d)\n",
            atk3c_dslrs_rev_lockout, TRIALS, atk3c_sf_rev_lockout, TRIALS, atk3c_sf_owner_ok, TRIALS);
-    printf("ATK-4  Lemma 5 Real-DDH Cross-User Collision  : %d/%d (Random-tuple hybrid mismatch: %d/%d)\n",
+    printf("Obs-4  Appendix A.5 algebraic identity check  : %d/%d (random-tuple mismatch: %d/%d)\n",
            atk4_ddh_keyimage_collision, TRIALS, atk4_rand_witness_mismatch, TRIALS);
-    printf("SF-DSLRS Same-Scope Link / Cross-Scope FP     : %d/%d / %d/%d (Empirical Adv^CSU = %.4f)\n",
-           sf_same_scope_link_ok, TRIALS, sf_cross_scope_link_fp, TRIALS, adv_csu);
+    printf("SF-DSLRS Same-Scope Link / Cross-Scope Link   : %d/%d / %d/%d\n",
+           sf_same_scope_link_ok, TRIALS, sf_cross_scope_link_fp, TRIALS);
 
     /* =========================================================================
      * 10. Same-Machine Latency & Wire-Size Microbenchmarks (n in {8, 16, 32})
@@ -1987,13 +1954,13 @@ int main(void) {
         return 1;
     }
     fprintf(fp, "{\n");
-    fprintf(fp, "  \"machine\": \"AMD Ryzen TR 7960X\",\n");
+    fprintf(fp, "  \"note\": \"All numbers come from our local C11 reimplementation, not from the authors' Python code. Counters verify deterministic algebraic and workflow properties.\",\n");
     fprintf(fp, "  \"cpu\": \"AMD Ryzen Threadripper 7960X 24C/48T\",\n");
     fprintf(fp, "  \"compiler\": \"Clang 22.1.0 -O3 -std=c11 -Wall -Wextra -Werror\",\n");
     fprintf(fp, "  \"curve\": \"secp256k1 (256-bit prime field F_p and prime-order subgroup Z_q)\",\n");
     fprintf(fp, "  \"trials\": %d,\n", TRIALS);
     fprintf(fp, "  \"params\": {\"K\": %d, \"N\": %d, \"k\": %d, \"n_min\": %d, \"n_trial\": %d},\n", K, N, k, n_min, n_ring);
-    fprintf(fp, "  \"falsification_and_repair\": {\n");
+    fprintf(fp, "  \"checks_and_candidate_tests\": {\n");
     fprintf(fp, "    \"dslrs_full_ring_honest_100\": %d,\n", dslrs_full_honest_ok);
     fprintf(fp, "    \"sf_subring_honest_1000\": %d,\n", sf_subring_honest_ok);
     fprintf(fp, "    \"sf_same_scope_link_1000\": %d,\n", sf_same_scope_link_ok);
@@ -2002,20 +1969,18 @@ int main(void) {
             atk1a_dslrs_framed, atk1a_sf_framed, atk1a_sf_blamed, atk1a_sf_recovered);
     fprintf(fp, "    \"atk1b_single_opener_suppression\": {\"dslrs\": %d, \"sf_dslrs\": %d, \"sf_blamed\": %d},\n",
             atk1b_dslrs_suppressed, atk1b_sf_suppressed, atk1b_sf_blamed);
-    fprintf(fp, "    \"atk2a_adhoc_subring_completeness\": {\"dslrs_py\": %d, \"sf_dslrs\": %d},\n",
+    fprintf(fp, "    \"obs2a_dslrs_py_subring_accepted\": {\"dslrs_py_demo\": %d, \"sf_dslrs\": %d},\n",
             atk2a_dslrs_py_subring_ok, atk2a_sf_subring_ok);
-    fprintf(fp, "    \"atk2b_duplicate_1user_ring_accepted\": {\"dslrs_alg2\": %d, \"sf_dslrs\": %d},\n",
+    fprintf(fp, "    \"obs2b_duplicate_list_ring_accepted\": {\"dslrs_alg2\": %d, \"sf_dslrs\": %d},\n",
             atk2b_dslrs_paper_dupring_ok, atk2b_sf_dupring_ok);
-    fprintf(fp, "    \"atk2c_unreduced_scalar_malleability\": {\"dslrs\": %d, \"sf_dslrs\": %d},\n",
+    fprintf(fp, "    \"obs2c_noncanonical_scalar_tag_accepted\": {\"dslrs_tag\": %d, \"sf_dslrs\": %d},\n",
             atk2c_dslrs_malleable_ok, atk2c_sf_malleable_ok);
-    fprintf(fp, "    \"atk3a_zerokey_self_revoke\": {\"dslrs_sec62\": %d, \"sf_dslrs\": %d},\n",
-            atk3a_dslrs_self_revoke, atk3a_sf_self_revoke);
-    fprintf(fp, "    \"atk3b_zerokey_consent_rollback\": {\"dslrs_sec62\": %d, \"sf_dslrs\": %d},\n",
+    fprintf(fp, "    \"obs3b_sec52_link_historical_replay\": {\"dslrs_sec52_sketch\": %d, \"sf_dslrs\": %d},\n",
             atk3b_dslrs_rollback, atk3b_sf_rollback);
-    fprintf(fp, "    \"atk3c_zerokey_rev_lockout\": {\"dslrs_sec62\": %d, \"sf_dslrs\": %d, \"sf_owner_lifecycle_ok\": %d},\n",
+    fprintf(fp, "    \"obs3c_sec52_link_rev_replay\": {\"dslrs_sec52_sketch\": %d, \"sf_dslrs\": %d, \"sf_owner_lifecycle_ok\": %d},\n",
             atk3c_dslrs_rev_lockout, atk3c_sf_rev_lockout, atk3c_sf_owner_ok);
-    fprintf(fp, "    \"atk4_lemma5_reduction_collapse\": {\"real_ddh_cross_user_collision\": %d, \"rand_tuple_witness_mismatch\": %d, \"sf_empirical_adv_csu\": %.6f}\n",
-            atk4_ddh_keyimage_collision, atk4_rand_witness_mismatch, adv_csu);
+    fprintf(fp, "    \"obs4_appendix_a5_simulation_algebra\": {\"real_ddh_keyimage_identity\": %d, \"random_tuple_witness_mismatch\": %d}\n",
+            atk4_ddh_keyimage_collision, atk4_rand_witness_mismatch);
     fprintf(fp, "  },\n");
     fprintf(fp, "  \"benchmarks_ms_100_iters\": {\n");
     for (int ri = 0; ri < 3; ri++) {
