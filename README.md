@@ -1,5 +1,9 @@
 # [Preliminary Work] `verified-sf-dslrs`: Formal Falsification and Verifiable Dual-DDH Repair of Deanonymizable Scoped Linkable Ring Signatures (`DSLRS`)
 
+> [!WARNING]
+> **Status: unreviewed preliminary analysis.** This work has not been peer reviewed, and the original authors have not yet been contacted. The findings, attack models, and benchmark figures may contain errors or overstatements; the C11 baselines are mostly our own reimplementation of the original scheme, and the Lean proofs cover simplified algebraic models, not the full protocol. Corrections from the original authors and the community are welcome via GitHub issues.
+
+
 > [!NOTE]
 > **Preliminary Work, `"AS IS"` Disclaimer & Original Authors' Rights Notice**
 > 1. **Preliminary Academic Research (`"AS IS"`)**: This repository contains an **unrefereed preliminary working draft** ([`paper/main.pdf`](paper/main.pdf)), standalone 256-bit `secp256k1` C11 evaluation code ([`experiments/sf_dslrs_eval.c`](experiments/sf_dslrs_eval.c)), and **28 zero-`sorry` Lean 4.31.0 theorems** ([`VerifiedSFDSLRS/`](VerifiedSFDSLRS/)). Everything in this repository is provided strictly **"AS IS"**, without warranty of any kind, solely for non-commercial academic verification and peer discussion.
